@@ -1,0 +1,1208 @@
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <sstream>
+#include <cmath>
+#include <iomanip>
+#include <stdexcept>
+#include <map>
+#include <algorithm>
+#include <set>
+#include <unordered_map>
+#include <array>
+#include <memory>
+
+const double PI = 3.14159265358979323846;
+const double DEG_TO_RAD = PI / 180.0;
+const double TOLERANCE = 1e-9;
+
+// ===== PROVEN GEOMETRIC UTILITIES =====
+// Based on proven computational geometry algorithms
+
+// Simplified version for online testing
+struct Vec3 {
+    double x, y, z;
+    
+    Vec3() : x(0), y(0), z(0) {}
+    Vec3(double x, double y, double z) : x(x), y(y), z(z) {}
+    
+    Vec3 operator+(const Vec3& other) const {
+        return Vec3(x + other.x, y + other.y, z + other.z);
+    }
+    
+    Vec3 operator-(const Vec3& other) const {
+        return Vec3(x - other.x, y - other.y, z - other.z);
+    }
+    
+    Vec3 operator*(double scalar) const {
+        return Vec3(x * scalar, y * scalar, z * scalar);
+    }
+    
+    Vec3 cross(const Vec3& other) const {
+        return Vec3(y * other.z - z * other.y,
+                   z * other.x - x * other.z,
+                   x * other.y - y * other.x);
+    }
+    
+    double length() const {
+        return std::sqrt(x * x + y * y + z * z);
+    }
+    
+    Vec3 normalize() const {
+        double len = length();
+        if (len < TOLERANCE) return Vec3(0, 0, 0);
+        return Vec3(x / len, y / len, z / len);
+    }
+    
+    bool operator==(const Vec3& other) const {
+        return std::abs(x - other.x) < TOLERANCE &&
+               std::abs(y - other.y) < TOLERANCE &&
+               std::abs(z - other.z) < TOLERANCE;
+    }
+};
+
+
+struct BoundingBox {
+    Vec3 min, max;
+    
+    BoundingBox() : min(1e9, 1e9, 1e9), max(-1e9, -1e9, -1e9) {}
+    
+    void expand(const Vec3& point) {
+        min.x = std::min(min.x, point.x);
+        min.y = std::min(min.y, point.y);
+        min.z = std::min(min.z, point.z);
+        max.x = std::max(max.x, point.x);
+        max.y = std::max(max.y, point.y);
+        max.z = std::max(max.z, point.z);
+    }
+    
+    Vec3 center() const {
+        return Vec3((min.x + max.x) * 0.5, (min.y + max.y) * 0.5, (min.z + max.z) * 0.5);
+    }
+    
+    Vec3 size() const {
+        return Vec3(max.x - min.x, max.y - min.y, max.z - min.z);
+    }
+    
+    double volume() const {
+        Vec3 s = size();
+        return s.x * s.y * s.z;
+    }
+    
+    bool isValid() const {
+        return min.x <= max.x && min.y <= max.y && min.z <= max.z;
+    }
+};
+
+struct Vec3 {
+    double x, y, z;
+    
+    Vec3() : x(0), y(0), z(0) {}
+    Vec3(double x, double y, double z) : x(x), y(y), z(z) {}
+    
+    Vec3 operator+(const Vec3& other) const {
+        return Vec3(x + other.x, y + other.y, z + other.z);
+    }
+    
+    Vec3 operator-(const Vec3& other) const {
+        return Vec3(x - other.x, y - other.y, z - other.z);
+    }
+    
+    Vec3 operator*(double scalar) const {
+        return Vec3(x * scalar, y * scalar, z * scalar);
+    }
+    
+    double dot(const Vec3& other) const {
+        return x * other.x + y * other.y + z * other.z;
+    }
+    
+    Vec3 cross(const Vec3& other) const {
+        return Vec3(y * other.z - z * other.y,
+                   z * other.x - x * other.z,
+                   x * other.y - y * other.x);
+    }
+    
+    double length() const {
+        return std::sqrt(x * x + y * y + z * z);
+    }
+    
+    double lengthSquared() const {
+        return x * x + y * y + z * z;
+    }
+    
+    Vec3 normalize() const {
+        double len = length();
+        if (len < TOLERANCE) return Vec3(0, 0, 0);
+        return Vec3(x / len, y / len, z / len);
+    }
+    
+    // Hash function for use in unordered containers
+    struct Hash {
+        std::size_t operator()(const Vec3& v) const {
+            std::size_t h1 = std::hash<double>{}(std::round(v.x * 1000000) / 1000000);
+            std::size_t h2 = std::hash<double>{}(std::round(v.y * 1000000) / 1000000);
+            std::size_t h3 = std::hash<double>{}(std::round(v.z * 1000000) / 1000000);
+            return h1 ^ (h2 << 1) ^ (h3 << 2);
+        }
+    };
+    
+    bool operator==(const Vec3& other) const {
+        return std::abs(x - other.x) < TOLERANCE &&
+               std::abs(y - other.y) < TOLERANCE &&
+               std::abs(z - other.z) < TOLERANCE;
+    }
+};
+
+struct Triangle {
+    std::array<Vec3, 3> vertices;
+    Vec3 normal;
+    
+    Triangle(const Vec3& v0, const Vec3& v1, const Vec3& v2) {
+        vertices[0] = v0;
+        vertices[1] = v1;
+        vertices[2] = v2;
+        computeNormal();
+    }
+    
+    double area() const {
+        Vec3 u = vertices[1] - vertices[0];
+        Vec3 v = vertices[2] - vertices[0];
+        return u.cross(v).length() * 0.5;
+    }
+    
+    bool isDegenerate() const {
+        return area() < TOLERANCE;
+    }
+    
+    bool hasValidNormal() const {
+        return normal.length() > TOLERANCE;
+    }
+    
+    Vec3 centroid() const {
+        return (vertices[0] + vertices[1] + vertices[2]) * (1.0/3.0);
+    }
+    
+private:
+    void computeNormal() {
+        Vec3 u = vertices[1] - vertices[0];
+        Vec3 v = vertices[2] - vertices[0];
+        normal = u.cross(v).normalize();
+    }
+};
+
+// ===== MESH VALIDATION AND SANITY CHECKS =====
+// Based on proven 3D model validation techniques
+
+struct MeshStatistics {
+    size_t totalTriangles = 0;
+    size_t totalVertices = 0;
+    size_t degenerateTriangles = 0;
+    size_t invalidNormals = 0;
+    double totalSurfaceArea = 0.0;
+    double averageTriangleArea = 0.0;
+    double minTriangleArea = 1e9;
+    double maxTriangleArea = 0.0;
+    BoundingBox bounds;
+    
+    void print() const {
+        std::cout << "\n=== Mesh Statistics ===" << std::endl;
+        std::cout << "Total Triangles: " << totalTriangles << std::endl;
+        std::cout << "Total Vertices: " << totalVertices << std::endl;
+        std::cout << "Degenerate Triangles: " << degenerateTriangles 
+                 << " (" << (totalTriangles > 0 ? (degenerateTriangles * 100.0 / totalTriangles) : 0) << "%)" << std::endl;
+        std::cout << "Invalid Normals: " << invalidNormals 
+                 << " (" << (totalTriangles > 0 ? (invalidNormals * 100.0 / totalTriangles) : 0) << "%)" << std::endl;
+        std::cout << "Total Surface Area: " << totalSurfaceArea << std::endl;
+        std::cout << "Average Triangle Area: " << averageTriangleArea << std::endl;
+        std::cout << "Min Triangle Area: " << minTriangleArea << std::endl;
+        std::cout << "Max Triangle Area: " << maxTriangleArea << std::endl;
+        
+        Vec3 size = bounds.size();
+        std::cout << "Bounding Box: [" << bounds.min.x << ", " << bounds.min.y << ", " << bounds.min.z 
+                 << "] to [" << bounds.max.x << ", " << bounds.max.y << ", " << bounds.max.z << "]" << std::endl;
+        std::cout << "Dimensions: " << size.x << " × " << size.y << " × " << size.z << std::endl;
+        std::cout << "Bounding Volume: " << bounds.volume() << std::endl;
+    }
+};
+
+class MeshValidator {
+public:
+    static MeshStatistics analyze(const std::vector<Triangle>& triangles, const std::vector<Vec3>& vertices = {}) {
+        MeshStatistics stats;
+        
+        stats.totalTriangles = triangles.size();
+        stats.totalVertices = vertices.size();
+        
+        if (triangles.empty()) {
+            std::cout << "Warning: No triangles to analyze" << std::endl;
+            return stats;
+        }
+        
+        // Analyze each triangle
+        for (const auto& triangle : triangles) {
+            // Check for degenerate triangles
+            if (triangle.isDegenerate()) {
+                stats.degenerateTriangles++;
+                continue; // Skip area calculations for degenerate triangles
+            }
+            
+            // Check normal validity
+            if (!triangle.hasValidNormal()) {
+                stats.invalidNormals++;
+            }
+            
+            // Calculate area statistics
+            double area = triangle.area();
+            stats.totalSurfaceArea += area;
+            stats.minTriangleArea = std::min(stats.minTriangleArea, area);
+            stats.maxTriangleArea = std::max(stats.maxTriangleArea, area);
+            
+            // Expand bounding box
+            for (const auto& vertex : triangle.vertices) {
+                stats.bounds.expand(vertex);
+            }
+        }
+        
+        // Calculate averages
+        size_t validTriangles = stats.totalTriangles - stats.degenerateTriangles;
+        if (validTriangles > 0) {
+            stats.averageTriangleArea = stats.totalSurfaceArea / validTriangles;
+        }
+        
+        return stats;
+    }
+    
+    static bool validatePreConversion(const std::vector<GemCadInstruction>& instructions, double scale, double indexGear) {
+        std::cout << "\n=== Pre-Conversion Validation ===" << std::endl;
+        
+        bool isValid = true;
+        
+        // Check basic parameters
+        if (scale <= 0 || scale > 1000) {
+            std::cout << "ERROR: Invalid scale factor: " << scale << std::endl;
+            isValid = false;
+        }
+        
+        if (indexGear <= 0 || indexGear > 100) {
+            std::cout << "ERROR: Invalid index gear: " << indexGear << std::endl;
+            isValid = false;
+        }
+        
+        // Filter valid cut instructions
+        std::vector<GemCadInstruction> validCuts;
+        std::copy_if(instructions.begin(), instructions.end(), std::back_inserter(validCuts),
+                    [](const GemCadInstruction& inst) { return inst.isValid(); });
+        
+        if (validCuts.empty()) {
+            std::cout << "ERROR: No valid cut instructions found" << std::endl;
+            isValid = false;
+        }
+        
+        if (validCuts.size() < 3) {
+            std::cout << "WARNING: Very few cut instructions (" << validCuts.size() 
+                     << "), may result in simple geometry" << std::endl;
+        }
+        
+        // Analyze radius distribution
+        std::set<double> uniqueRadii;
+        std::map<double, int> radiusCount;
+        
+        for (const auto& cut : validCuts) {
+            double roundedRadius = std::round(cut.radius * 1000000) / 1000000;
+            uniqueRadii.insert(roundedRadius);
+            radiusCount[roundedRadius]++;
+        }
+        
+        std::cout << "Found " << uniqueRadii.size() << " unique radius levels" << std::endl;
+        
+        if (uniqueRadii.size() < 2) {
+            std::cout << "ERROR: Need at least 2 radius levels for 3D mesh generation" << std::endl;
+            isValid = false;
+        }
+        
+        // Check for reasonable radius distribution
+        double minRadius = *uniqueRadii.begin();
+        double maxRadius = *uniqueRadii.rbegin();
+        
+        if (maxRadius - minRadius < 0.01) {
+            std::cout << "WARNING: Very small radius range (" << (maxRadius - minRadius) 
+                     << "), may result in flat geometry" << std::endl;
+        }
+        
+        // Check angle distribution
+        std::vector<double> angles;
+        for (const auto& cut : validCuts) {
+            angles.push_back(cut.angle);
+        }
+        
+        if (!angles.empty()) {
+            double minAngle = *std::min_element(angles.begin(), angles.end());
+            double maxAngle = *std::max_element(angles.begin(), angles.end());
+            
+            std::cout << "Angle range: " << minAngle << "° to " << maxAngle << "°" << std::endl;
+            
+            if (std::abs(maxAngle - minAngle) < 1.0) {
+                std::cout << "WARNING: Very small angle range, may result in uniform height" << std::endl;
+            }
+        }
+        
+        // Check index distribution
+        std::set<double> uniqueIndices;
+        for (const auto& cut : validCuts) {
+            uniqueIndices.insert(cut.index);
+        }
+        
+        std::cout << "Found " << uniqueIndices.size() << " unique index positions" << std::endl;
+        
+        if (uniqueIndices.size() < 3) {
+            std::cout << "WARNING: Very few index positions (" << uniqueIndices.size() 
+                     << "), may result in simple cross-section" << std::endl;
+        }
+        
+        std::cout << "Pre-conversion validation: " << (isValid ? "PASSED" : "FAILED") << std::endl;
+        return isValid;
+    }
+    
+    static bool validatePostConversion(const std::vector<Triangle>& triangles, const MeshStatistics& stats) {
+        std::cout << "\n=== Post-Conversion Validation ===" << std::endl;
+        
+        bool isValid = true;
+        
+        // Check if mesh was generated
+        if (triangles.empty()) {
+            std::cout << "ERROR: No triangles generated" << std::endl;
+            return false;
+        }
+        
+        // Check for reasonable triangle count
+        if (triangles.size() < 4) {
+            std::cout << "ERROR: Too few triangles for a valid 3D shape (minimum 4 for tetrahedron)" << std::endl;
+            isValid = false;
+        }
+        
+        // Check degenerate triangle percentage
+        double degeneratePercentage = (stats.degenerateTriangles * 100.0) / stats.totalTriangles;
+        if (degeneratePercentage > 10.0) {
+            std::cout << "WARNING: High percentage of degenerate triangles: " << degeneratePercentage << "%" << std::endl;
+        }
+        
+        if (stats.degenerateTriangles > stats.totalTriangles / 2) {
+            std::cout << "ERROR: More than 50% degenerate triangles" << std::endl;
+            isValid = false;
+        }
+        
+        // Check normal validity
+        double invalidNormalPercentage = (stats.invalidNormals * 100.0) / stats.totalTriangles;
+        if (invalidNormalPercentage > 5.0) {
+            std::cout << "WARNING: High percentage of invalid normals: " << invalidNormalPercentage << "%" << std::endl;
+        }
+        
+        // Check bounding box validity
+        if (!stats.bounds.isValid()) {
+            std::cout << "ERROR: Invalid bounding box" << std::endl;
+            isValid = false;
+        }
+        
+        // Check for reasonable dimensions
+        Vec3 size = stats.bounds.size();
+        if (size.x <= 0 || size.y <= 0 || size.z <= 0) {
+            std::cout << "ERROR: Zero or negative dimensions" << std::endl;
+            isValid = false;
+        }
+        
+        // Check for extremely small or large geometry
+        double maxDimension = std::max({size.x, size.y, size.z});
+        if (maxDimension < 1e-6) {
+            std::cout << "WARNING: Very small geometry (max dimension: " << maxDimension << ")" << std::endl;
+        } else if (maxDimension > 1e6) {
+            std::cout << "WARNING: Very large geometry (max dimension: " << maxDimension << ")" << std::endl;
+        }
+        
+        // Check surface area
+        if (stats.totalSurfaceArea <= 0) {
+            std::cout << "ERROR: Zero or negative total surface area" << std::endl;
+            isValid = false;
+        }
+        
+        // Check triangle area distribution
+        if (stats.maxTriangleArea > 0 && stats.minTriangleArea > 0) {
+            double areaRatio = stats.maxTriangleArea / stats.minTriangleArea;
+            if (areaRatio > 1000) {
+                std::cout << "WARNING: Large variation in triangle areas (ratio: " << areaRatio << ")" << std::endl;
+            }
+        }
+        
+        // Check mesh manifoldness (basic check)
+        std::map<std::pair<Vec3, Vec3>, int> edgeCount;
+        for (const auto& triangle : triangles) {
+            if (triangle.isDegenerate()) continue;
+            
+            for (int i = 0; i < 3; ++i) {
+                Vec3 v1 = triangle.vertices[i];
+                Vec3 v2 = triangle.vertices[(i + 1) % 3];
+                
+                // Order vertices consistently for edge
+                if (v1.x > v2.x || (v1.x == v2.x && v1.y > v2.y) || (v1.x == v2.x && v1.y == v2.y && v1.z > v2.z)) {
+                    std::swap(v1, v2);
+                }
+                
+                edgeCount[{v1, v2}]++;
+            }
+        }
+        
+        // Count boundary and non-manifold edges
+        int boundaryEdges = 0;
+        int nonManifoldEdges = 0;
+        
+        for (const auto& [edge, count] : edgeCount) {
+            if (count == 1) {
+                boundaryEdges++;
+            } else if (count > 2) {
+                nonManifoldEdges++;
+            }
+        }
+        
+        std::cout << "Boundary edges: " << boundaryEdges << std::endl;
+        std::cout << "Non-manifold edges: " << nonManifoldEdges << std::endl;
+        
+        if (nonManifoldEdges > 0) {
+            std::cout << "WARNING: Non-manifold geometry detected" << std::endl;
+        }
+        
+        // Estimate if mesh is watertight
+        bool isWatertight = (boundaryEdges == 0);
+        std::cout << "Mesh is " << (isWatertight ? "watertight" : "not watertight") << std::endl;
+        
+        std::cout << "Post-conversion validation: " << (isValid ? "PASSED" : "FAILED") << std::endl;
+        return isValid;
+    }
+    
+    static void recommendFixes(const MeshStatistics& stats) {
+        std::cout << "\n=== Recommendations ===" << std::endl;
+        
+        if (stats.degenerateTriangles > 0) {
+            std::cout << "- Consider filtering degenerate triangles or increasing mesh resolution" << std::endl;
+        }
+        
+        if (stats.invalidNormals > 0) {
+            std::cout << "- Check winding order consistency and recalculate normals if needed" << std::endl;
+        }
+        
+        Vec3 size = stats.bounds.size();
+        double aspectRatio = std::max({size.x, size.y, size.z}) / std::min({size.x, size.y, size.z});
+        if (aspectRatio > 10) {
+            std::cout << "- High aspect ratio detected, consider adjusting scale parameters" << std::endl;
+        }
+        
+        if (stats.totalTriangles < 100) {
+            std::cout << "- Low triangle count, consider increasing mesh resolution for smoother surfaces" << std::endl;
+        } else if (stats.totalTriangles > 100000) {
+            std::cout << "- High triangle count, consider mesh simplification for better performance" << std::endl;
+        }
+        
+        if (stats.maxTriangleArea > 0 && stats.minTriangleArea > 0) {
+            double areaRatio = stats.maxTriangleArea / stats.minTriangleArea;
+            if (areaRatio > 100) {
+                std::cout << "- Consider mesh regularization to improve triangle quality" << std::endl;
+            }
+        }
+    }
+};
+
+// ===== IMPROVED GEMCAD PARSER =====
+// Based on proven GemCad file format specifications
+
+struct GemCadInstruction {
+    enum Type { CUT, POLISH, INDEX_GEAR, SCALE, UNKNOWN };
+    
+    Type type;
+    double angle;    // Cutting angle in degrees
+    double radius;   // Distance from center (0-1 normalized)
+    double index;    // Angular position in degrees
+    std::string raw; // Original line for debugging
+    
+    GemCadInstruction() : type(UNKNOWN), angle(0), radius(0), index(0) {}
+    
+    GemCadInstruction(Type t, double a, double r, double i, const std::string& rawLine) 
+        : type(t), angle(a), radius(r), index(i), raw(rawLine) {}
+    
+    bool isValid() const {
+        return type != UNKNOWN && radius >= 0 && radius <= 1.0;
+    }
+};
+
+// ===== PROVEN MESH GENERATION ALGORITHMS =====
+// Based on established computational geometry techniques
+
+class MeshGenerator {
+private:
+    std::vector<Vec3> vertices;
+    std::vector<Triangle> triangles;
+    std::unordered_map<Vec3, size_t, Vec3::Hash> vertexMap;
+    
+    size_t addVertex(const Vec3& vertex) {
+        auto it = vertexMap.find(vertex);
+        if (it != vertexMap.end()) {
+            return it->second;
+        }
+        
+        size_t index = vertices.size();
+        vertices.push_back(vertex);
+        vertexMap[vertex] = index;
+        return index;
+    }
+    
+    void addTriangle(size_t i0, size_t i1, size_t i2) {
+        if (i0 != i1 && i1 != i2 && i2 != i0) {
+            triangles.emplace_back(vertices[i0], vertices[i1], vertices[i2]);
+        }
+    }
+    
+public:
+    // Generate triangular mesh from ordered rings using proven fan triangulation
+    void generateFromRings(const std::vector<std::vector<Vec3>>& rings) {
+        if (rings.size() < 2) {
+            throw std::runtime_error("Need at least 2 rings to generate mesh");
+        }
+        
+        // Add all vertices to the vertex pool
+        for (const auto& ring : rings) {
+            for (const auto& vertex : ring) {
+                addVertex(vertex);
+            }
+        }
+        
+        // Connect adjacent rings using quad subdivision
+        for (size_t i = 0; i < rings.size() - 1; ++i) {
+            connectRings(rings[i], rings[i + 1]);
+        }
+        
+        // Add caps using ear clipping triangulation
+        if (!rings.empty()) {
+            addCap(rings.front(), true);  // Bottom cap (reverse winding)
+            addCap(rings.back(), false);  // Top cap (normal winding)
+        }
+        
+        std::cout << "Generated mesh with " << vertices.size() << " vertices and " 
+                 << triangles.size() << " triangles" << std::endl;
+    }
+    
+private:
+    void connectRings(const std::vector<Vec3>& ring1, const std::vector<Vec3>& ring2) {
+        if (ring1.empty() || ring2.empty()) return;
+        
+        size_t n1 = ring1.size();
+        size_t n2 = ring2.size();
+        
+        // Use a more sophisticated ring connection algorithm
+        // This handles rings with different vertex counts better
+        
+        double step1 = 1.0 / n1;
+        double step2 = 1.0 / n2;
+        
+        size_t i1 = 0, i2 = 0;
+        double t1 = 0, t2 = 0;
+        
+        while (i1 < n1 || i2 < n2) {
+            size_t v1_curr = vertexMap[ring1[i1 % n1]];
+            size_t v1_next = vertexMap[ring1[(i1 + 1) % n1]];
+            size_t v2_curr = vertexMap[ring2[i2 % n2]];
+            size_t v2_next = vertexMap[ring2[(i2 + 1) % n2]];
+            
+            if (t1 + step1 <= t2 + step2) {
+                // Advance ring1
+                addTriangle(v1_curr, v2_curr, v1_next);
+                i1++;
+                t1 += step1;
+            } else {
+                // Advance ring2
+                addTriangle(v1_curr, v2_curr, v2_next);
+                i2++;
+                t2 += step2;
+            }
+            
+            // Add the quad completion triangle
+            if (i1 < n1 && i2 < n2) {
+                size_t v1_new = vertexMap[ring1[i1 % n1]];
+                size_t v2_new = vertexMap[ring2[i2 % n2]];
+                if (t1 >= t2) {
+                    addTriangle(v1_new, v2_curr, v2_new);
+                } else {
+                    addTriangle(v1_curr, v1_new, v2_new);
+                }
+            }
+        }
+    }
+    
+    void addCap(const std::vector<Vec3>& ring, bool reverse) {
+        if (ring.size() < 3) return;
+        
+        // Calculate center point
+        Vec3 center(0, 0, 0);
+        for (const auto& vertex : ring) {
+            center = center + vertex;
+        }
+        center = center * (1.0 / ring.size());
+        
+        // Adjust center slightly for better geometry
+        if (!ring.empty()) {
+            double avgZ = center.z;
+            center.z = avgZ + (reverse ? -0.01 : 0.01);
+        }
+        
+        size_t centerIdx = addVertex(center);
+        
+        // Create triangular fan
+        for (size_t i = 0; i < ring.size(); ++i) {
+            size_t curr = vertexMap[ring[i]];
+            size_t next = vertexMap[ring[(i + 1) % ring.size()]];
+            
+            if (reverse) {
+                addTriangle(centerIdx, next, curr);
+            } else {
+                addTriangle(centerIdx, curr, next);
+            }
+        }
+    }
+    
+public:
+    const std::vector<Triangle>& getTriangles() const { return triangles; }
+    const std::vector<Vec3>& getVertices() const { return vertices; }
+};
+
+// ===== IMPROVED GEMCAD CONVERTER =====
+// Incorporating proven parsing and mesh generation techniques
+
+class ImprovedGemCadConverter {
+private:
+    double scale = 1.0;
+    double indexGear = 2.42;
+    std::vector<GemCadInstruction> instructions;
+    std::string gemName;
+    std::string author;
+    
+public:
+    void parseFile(const std::string& filename) {
+        std::ifstream file(filename);
+        if (!file.is_open()) {
+            throw std::runtime_error("Cannot open file: " + filename);
+        }
+        
+        std::string line;
+        int lineNum = 0;
+        
+        std::cout << "Parsing GemCad file: " << filename << std::endl;
+        
+        while (std::getline(file, line)) {
+            lineNum++;
+            
+            // Trim whitespace
+            line.erase(0, line.find_first_not_of(" \t\r\n"));
+            line.erase(line.find_last_not_of(" \t\r\n") + 1);
+            
+            if (line.empty() || line[0] == '#') continue; // Skip comments
+            
+            try {
+                parseInstruction(line, lineNum);
+            } catch (const std::exception& e) {
+                std::cerr << "Warning: Error parsing line " << lineNum 
+                         << ": " << e.what() << " (Line: " << line << ")" << std::endl;
+            }
+        }
+        
+        file.close();
+        
+        // Validate and filter instructions
+        auto validInstructions = std::count_if(instructions.begin(), instructions.end(),
+                                             [](const GemCadInstruction& inst) { return inst.isValid(); });
+        
+        std::cout << "Parsed " << instructions.size() << " total instructions, " 
+                 << validInstructions << " valid cuts" << std::endl;
+        std::cout << "Scale factor: " << scale << std::endl;
+        std::cout << "Index gear: " << indexGear << std::endl;
+        
+        if (validInstructions == 0) {
+            throw std::runtime_error("No valid cut instructions found in file");
+        }
+    }
+    
+private:
+    void parseInstruction(const std::string& line, int lineNum) {
+        std::istringstream iss(line);
+        std::string firstToken;
+        iss >> firstToken;
+        
+        if (firstToken.empty()) return;
+        
+        char command = std::toupper(firstToken[0]);
+        
+        switch (command) {
+            case 'G':
+                // Skip GemCad header
+                break;
+            case 'I':
+                parseIndexGear(iss);
+                break;
+            case 'H':
+                parseHeader(iss, line);
+                break;
+            case 'A':
+                parseCutInstruction(iss, line);
+                break;
+            case 'Y':
+                // Skip Y commands (polish instructions)
+                break;
+            default:
+                // Check if it's a numeric line or version info
+                if (std::isdigit(firstToken[0]) || line.find("GemCad") != std::string::npos) {
+                    // Skip version lines and numeric data without command prefix
+                    return;
+                }
+                std::cerr << "Unknown command: " << command << " at line " << lineNum << std::endl;
+                break;
+        }
+    }
+    
+    void parseIndexGear(std::istringstream& iss) {
+        if (!(iss >> indexGear)) {
+            throw std::runtime_error("Invalid index gear specification");
+        }
+    }
+    
+    void parseHeader(std::istringstream& iss, const std::string& fullLine) {
+        std::string headerType;
+        iss >> headerType;
+        
+        if (headerType == "Scale") {
+            if (!(iss >> scale) || scale <= 0) {
+                throw std::runtime_error("Invalid scale value");
+            }
+        } else if (headerType == "Name") {
+            // Extract gem name from the rest of the line
+            size_t nameStart = fullLine.find(headerType) + headerType.length();
+            if (nameStart < fullLine.length()) {
+                gemName = fullLine.substr(nameStart);
+                // Trim leading whitespace
+                gemName.erase(0, gemName.find_first_not_of(" \t"));
+            }
+        } else if (headerType == "Author") {
+            // Extract author from the rest of the line
+            size_t authorStart = fullLine.find(headerType) + headerType.length();
+            if (authorStart < fullLine.length()) {
+                author = fullLine.substr(authorStart);
+                // Trim leading whitespace
+                author.erase(0, author.find_first_not_of(" \t"));
+            }
+        }
+    }
+    
+    void parseCutInstruction(std::istringstream& iss, const std::string& fullLine) {
+        double angle, radius, index;
+        
+        if (!(iss >> angle >> radius >> index)) {
+            throw std::runtime_error("Invalid cut instruction format");
+        }
+        
+        // Validate parameters
+        if (radius < 0 || radius > 1.0) {
+            throw std::runtime_error("Radius must be between 0 and 1");
+        }
+        
+        // Normalize index to 0-360 range
+        while (index < 0) index += 360;
+        while (index >= 360) index -= 360;
+        
+        instructions.emplace_back(GemCadInstruction::CUT, angle, radius, index, fullLine);
+    }
+    
+public:
+    std::vector<Triangle> generateMesh() {
+        // Filter valid cut instructions
+        std::vector<GemCadInstruction> validCuts;
+        std::copy_if(instructions.begin(), instructions.end(), std::back_inserter(validCuts),
+                    [](const GemCadInstruction& inst) { 
+                        return inst.type == GemCadInstruction::CUT && inst.isValid(); 
+                    });
+        
+        // Pre-conversion validation
+        if (!MeshValidator::validatePreConversion(instructions, scale, indexGear)) {
+            throw std::runtime_error("Pre-conversion validation failed");
+        }
+        
+        if (validCuts.empty()) {
+            throw std::runtime_error("No valid cut instructions for mesh generation");
+        }
+        
+        // Group cuts by radius with improved precision
+        std::map<double, std::vector<GemCadInstruction>> radiusGroups;
+        
+        for (const auto& cut : validCuts) {
+            double roundedRadius = std::round(cut.radius * 1000000) / 1000000; // 6 decimal precision
+            radiusGroups[roundedRadius].push_back(cut);
+        }
+        
+        std::cout << "Processing " << radiusGroups.size() << " radius levels" << std::endl;
+        
+        // Convert to ordered rings
+        std::vector<std::vector<Vec3>> rings;
+        
+        for (const auto& [radius, cutsAtRadius] : radiusGroups) {
+            std::vector<Vec3> ring = createRing(radius, cutsAtRadius);
+            if (!ring.empty()) {
+                rings.push_back(ring);
+            }
+        }
+        
+        // Sort rings by Z coordinate (height) for proper stacking
+        std::sort(rings.begin(), rings.end(), [](const auto& ring1, const auto& ring2) {
+            if (ring1.empty() || ring2.empty()) return false;
+            return ring1[0].z < ring2[0].z;
+        });
+        
+        // Generate mesh using improved algorithm
+        MeshGenerator generator;
+        generator.generateFromRings(rings);
+        
+        auto triangles = generator.getTriangles();
+        
+        // Post-conversion validation
+        MeshStatistics stats = MeshValidator::analyze(triangles, generator.getVertices());
+        stats.print();
+        
+        if (!MeshValidator::validatePostConversion(triangles, stats)) {
+            std::cout << "\nWARNING: Post-conversion validation failed" << std::endl;
+            MeshValidator::recommendFixes(stats);
+            
+            // Don't throw error, but warn user
+            std::cout << "Continuing with generated mesh despite validation warnings..." << std::endl;
+        }
+        
+        return triangles;
+    }
+    
+private:
+    std::vector<Vec3> createRing(double radius, const std::vector<GemCadInstruction>& cuts) {
+        if (cuts.empty()) return {};
+        
+        // Collect unique index angles with their corresponding Z values
+        std::map<double, double> indexToZ;
+        
+        for (const auto& cut : cuts) {
+            double normalizedIndex = cut.index;
+            while (normalizedIndex < 0) normalizedIndex += 360;
+            while (normalizedIndex >= 360) normalizedIndex -= 360;
+            
+            // Use angle to determine height (Z coordinate)
+            // Positive angles = crown (above), negative = pavilion (below)
+            double z = cut.angle * scale * 0.01; // Scale for reasonable proportions
+            
+            indexToZ[normalizedIndex] = z;
+        }
+        
+        // Create ring points
+        std::vector<Vec3> ring;
+        ring.reserve(indexToZ.size());
+        
+        for (const auto& [indexAngle, z] : indexToZ) {
+            double radians = indexAngle * DEG_TO_RAD;
+            double x = radius * std::cos(radians) * scale;
+            double y = radius * std::sin(radians) * scale;
+            
+            ring.emplace_back(x, y, z);
+        }
+        
+        return ring;
+    }
+    
+public:
+    void writeSTL(const std::string& filename, const std::vector<Triangle>& triangles) {
+        // Final validation before writing
+        std::cout << "\n=== Pre-Write Validation ===" << std::endl;
+        
+        if (triangles.empty()) {
+            throw std::runtime_error("Cannot write STL: No triangles to output");
+        }
+        
+        // Count valid triangles
+        size_t validTriangles = 0;
+        for (const auto& triangle : triangles) {
+            if (!triangle.isDegenerate() && triangle.hasValidNormal()) {
+                validTriangles++;
+            }
+        }
+        
+        if (validTriangles == 0) {
+            throw std::runtime_error("Cannot write STL: No valid triangles found");
+        }
+        
+        if (validTriangles < triangles.size()) {
+            std::cout << "WARNING: " << (triangles.size() - validTriangles) 
+                     << " invalid triangles will be written to STL" << std::endl;
+        }
+        
+        // Verify file can be created
+        std::ofstream file(filename, std::ios::binary);
+        if (!file.is_open()) {
+            throw std::runtime_error("Cannot create output file: " + filename);
+        }
+        file.close(); // Close immediately to test write access
+        
+        // Write binary STL format for better performance and smaller files
+        writeBinarySTL(filename, triangles);
+        
+        std::cout << "Binary STL file written: " << filename << std::endl;
+        std::cout << "Contains " << triangles.size() << " facets (" << validTriangles << " valid)" << std::endl;
+        
+        // Also write ASCII STL for compatibility
+        std::string asciiFilename = filename.substr(0, filename.find_last_of('.')) + "_ascii.stl";
+        writeASCIISTL(asciiFilename, triangles);
+        
+        // Verify written files
+        verifySTLFile(filename, triangles.size());
+        verifySTLFile(asciiFilename, triangles.size());
+    }
+    
+private:
+    void writeBinarySTL(const std::string& filename, const std::vector<Triangle>& triangles) {
+        std::ofstream file(filename, std::ios::binary);
+        if (!file.is_open()) {
+            throw std::runtime_error("Cannot create binary STL file: " + filename);
+        }
+        
+        // Write 80-byte header
+        std::string header = "Generated by ImprovedGemCadConverter";
+        header.resize(80, 0);
+        file.write(header.c_str(), 80);
+        
+        // Write triangle count
+        uint32_t triangleCount = static_cast<uint32_t>(triangles.size());
+        file.write(reinterpret_cast<const char*>(&triangleCount), sizeof(triangleCount));
+        
+        // Write triangles
+        for (const auto& tri : triangles) {
+            // Normal vector
+            float normal[3] = {static_cast<float>(tri.normal.x), 
+                              static_cast<float>(tri.normal.y), 
+                              static_cast<float>(tri.normal.z)};
+            file.write(reinterpret_cast<const char*>(normal), sizeof(normal));
+            
+            // Vertices
+            for (int i = 0; i < 3; ++i) {
+                float vertex[3] = {static_cast<float>(tri.vertices[i].x),
+                                  static_cast<float>(tri.vertices[i].y),
+                                  static_cast<float>(tri.vertices[i].z)};
+                file.write(reinterpret_cast<const char*>(vertex), sizeof(vertex));
+            }
+            
+            // Attribute byte count (unused, set to 0)
+            uint16_t attributeCount = 0;
+            file.write(reinterpret_cast<const char*>(&attributeCount), sizeof(attributeCount));
+        }
+        
+        file.close();
+    }
+            
+            // Attribute byte count (unused, set to 0)
+            uint16_t attributeCount = 0;
+            file.write(reinterpret_cast<const char*>(&attributeCount), sizeof(attributeCount));
+        }
+        
+        file.close();
+    }
+    
+    void verifySTLFile(const std::string& filename, size_t expectedTriangles) {
+        std::ifstream file(filename, std::ios::binary | std::ios::ate);
+        if (!file.is_open()) {
+            std::cout << "WARNING: Cannot verify STL file: " << filename << std::endl;
+            return;
+        }
+        
+        std::streamsize fileSize = file.tellg();
+        file.seekg(0, std::ios::beg);
+        
+        bool isBinary = filename.find("_ascii") == std::string::npos;
+        
+        if (isBinary) {
+            // Verify binary STL format
+            if (fileSize < 84) { // Minimum: 80-byte header + 4-byte count
+                std::cout << "ERROR: Binary STL file too small: " << fileSize << " bytes" << std::endl;
+                return;
+            }
+            
+            // Skip header and read triangle count
+            file.seekg(80);
+            uint32_t triangleCount;
+            file.read(reinterpret_cast<char*>(&triangleCount), sizeof(triangleCount));
+            
+            // Calculate expected file size: header(80) + count(4) + triangles(50 each)
+            std::streamsize expectedSize = 84 + static_cast<std::streamsize>(triangleCount) * 50;
+            
+            if (fileSize != expectedSize) {
+                std::cout << "WARNING: Binary STL file size mismatch. Expected: " 
+                         << expectedSize << ", Actual: " << fileSize << std::endl;
+            }
+            
+            if (triangleCount != expectedTriangles) {
+                std::cout << "WARNING: Triangle count mismatch in binary STL. Expected: " 
+                         << expectedTriangles << ", Found: " << triangleCount << std::endl;
+            } else {
+                std::cout << "Binary STL verification: PASSED" << std::endl;
+            }
+        } else {
+            // Basic ASCII STL verification
+            file.seekg(0);
+            std::string line;
+            std::getline(file, line);
+            
+            if (line.substr(0, 5) != "solid") {
+                std::cout << "WARNING: ASCII STL does not start with 'solid'" << std::endl;
+            }
+            
+            // Count facets in ASCII file
+            file.seekg(0);
+            size_t facetCount = 0;
+            while (std::getline(file, line)) {
+                if (line.find("facet normal") != std::string::npos) {
+                    facetCount++;
+                }
+            }
+            
+            if (facetCount != expectedTriangles) {
+                std::cout << "WARNING: Facet count mismatch in ASCII STL. Expected: " 
+                         << expectedTriangles << ", Found: " << facetCount << std::endl;
+            } else {
+                std::cout << "ASCII STL verification: PASSED" << std::endl;
+            }
+        }
+        
+        file.close();
+    }
+    
+    void writeASCIISTL(const std::string& filename, const std::vector<Triangle>& triangles) {
+        std::ofstream file(filename);
+        if (!file.is_open()) return;
+        
+        file << std::fixed << std::setprecision(6);
+        file << "solid " << (gemName.empty() ? "Gemstone" : gemName) << std::endl;
+        
+        for (const auto& tri : triangles) {
+            file << "  facet normal " << tri.normal.x << " " 
+                 << tri.normal.y << " " << tri.normal.z << std::endl;
+            file << "    outer loop" << std::endl;
+            for (int i = 0; i < 3; ++i) {
+                file << "      vertex " << tri.vertices[i].x << " " 
+                     << tri.vertices[i].y << " " << tri.vertices[i].z << std::endl;
+            }
+            file << "    endloop" << std::endl;
+            file << "  endfacet" << std::endl;
+        }
+        
+        file << "endsolid " << (gemName.empty() ? "Gemstone" : gemName) << std::endl;
+        file.close();
+        
+        std::cout << "ASCII STL file written: " << filename << std::endl;
+    }
+    
+public:
+    // Utility methods
+    void printStatistics() const {
+        std::cout << "\n=== GemCad File Statistics ===" << std::endl;
+        std::cout << "Gem Name: " << (gemName.empty() ? "Unknown" : gemName) << std::endl;
+        std::cout << "Author: " << (author.empty() ? "Unknown" : author) << std::endl;
+        std::cout << "Scale: " << scale << std::endl;
+        std::cout << "Index Gear: " << indexGear << std::endl;
+        std::cout << "Total Instructions: " << instructions.size() << std::endl;
+        
+        int cutCount = std::count_if(instructions.begin(), instructions.end(),
+                                   [](const GemCadInstruction& inst) { 
+                                       return inst.type == GemCadInstruction::CUT; 
+                                   });
+        std::cout << "Cut Instructions: " << cutCount << std::endl;
+    }
+};
+
+// ===== MAIN PROGRAM =====
+
+int main(int argc, char* argv[]) {
+    try {
+        std::string inputFile = "Oval8M2.asc";
+        std::string outputFile = "Oval8M2.stl";
+        
+        // Handle command line arguments
+        if (argc > 1) {
+            inputFile = argv[1];
+            if (argc > 2) {
+                outputFile = argv[2];
+            } else {
+                // Auto-generate output filename
+                outputFile = inputFile.substr(0, inputFile.find_last_of('.')) + ".stl";
+            }
+        }
+        
+        std::cout << "=== Improved GemCad ASC to STL Converter ===" << std::endl;
+        std::cout << "Input: " << inputFile << std::endl;
+        std::cout << "Output: " << outputFile << std::endl;
+        
+        ImprovedGemCadConverter converter;
+        
+        // Parse the file
+        std::cout << "\n1. Parsing GemCad file..." << std::endl;
+        converter.parseFile(inputFile);
+        converter.printStatistics();
+        
+        // Generate mesh
+        std::cout << "\n2. Generating 3D mesh..." << std::endl;
+        auto triangles = converter.generateMesh();
+        
+        if (triangles.empty()) {
+            throw std::runtime_error("No triangles generated from input file");
+        }
+        
+        // Final mesh quality check
+        std::cout << "\n2.1 Final mesh quality assessment..." << std::endl;
+        MeshStatistics finalStats = MeshValidator::analyze(triangles);
+        
+        // Filter out degenerate triangles for cleaner output
+        std::vector<Triangle> cleanTriangles;
+        std::copy_if(triangles.begin(), triangles.end(), std::back_inserter(cleanTriangles),
+                    [](const Triangle& tri) { 
+                        return !tri.isDegenerate() && tri.hasValidNormal(); 
+                    });
+        
+        if (cleanTriangles.size() != triangles.size()) {
+            std::cout << "Filtered out " << (triangles.size() - cleanTriangles.size()) 
+                     << " degenerate/invalid triangles" << std::endl;
+        }
+        
+        if (cleanTriangles.empty()) {
+            throw std::runtime_error("No valid triangles remain after filtering");
+        }
+        
+        // Write STL
+        std::cout << "\n3. Writing STL files..." << std::endl;
+        converter.writeSTL(outputFile, cleanTriangles);
+        
+        std::cout << "\n=== Conversion Complete ===" << std::endl;
+        std::cout << "Generated " << cleanTriangles.size() << " clean triangles" << std::endl;
+        
+        if (cleanTriangles.size() != triangles.size()) {
+            std::cout << "(" << triangles.size() << " total triangles before filtering)" << std::endl;
+        }
+        
+        // Final recommendations
+        if (cleanTriangles.size() < 100) {
+            std::cout << "\nNote: Low triangle count. Consider using a more detailed GemCad file for smoother surfaces." << std::endl;
+        }
+        
+        MeshStatistics cleanStats = MeshValidator::analyze(cleanTriangles);
+        Vec3 size = cleanStats.bounds.size();
+        std::cout << "Final model dimensions: " << size.x << " × " << size.y << " × " << size.z << std::endl;
+        
+    } catch (const std::exception& e) {
+        std::cerr << "Error: " << e.what() << std::endl;
+        return 1;
+    }
+    
+    return 0;
+}
